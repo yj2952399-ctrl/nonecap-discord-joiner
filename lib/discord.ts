@@ -156,7 +156,10 @@ export async function postJoin(a: JoinArgs) {
     body.captcha_key = a.captchaKey;
     extra["X-Captcha-Key"] = a.captchaKey;
   }
-  if (a.rqToken) extra["X-Captcha-Rqtoken"] = a.rqToken;
+  if (a.rqToken) {
+    body.captcha_rqtoken = a.rqToken;
+    extra["X-Captcha-Rqtoken"] = a.rqToken;
+  }
   if (a.captchaSessionId) extra["X-Captcha-Session-Id"] = a.captchaSessionId;
 
   const res = await dFetch(
