@@ -50,12 +50,23 @@ function headers(token: string | null, ua: string, extra: Record<string, string>
 
 type FetchRes = Awaited<ReturnType<typeof dFetch>>;
 
-async function json(res: FetchRes) {
+async function readBody(res: FetchRes) {
+  let text = "";
   try {
-    return (await res.json()) as Record<string, any>;
+    text = await res.text();
   } catch {
-    return {} as Record<string, any>;
+    /* ignore */
   }
+  let body: Record<string, any> = {};
+  if (text) {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === "object") body = parsed as Record<string, any>;
+    } catch {
+      /* 非JSON（HTML等） */
+    }
+  }
+  return { body, text };
 }
 
 export function parseInviteCode(input: string): string | null {
@@ -77,7 +88,7 @@ export function parseInviteCode(input: string): string | null {
 
 export async function fetchMe(token: string, ua: string, proxy?: string | null) {
   const res = await dFetch(`${API}/users/@me`, { headers: headers(token, ua) }, proxy);
-  const body = await json(res);
+  const { body } = await readBody(res);
   return { ok: res.status === 200, status: res.status, user: body as { id?: string; username?: string } };
 }
 
@@ -87,8 +98,8 @@ export async function fetchInvite(code: string, token: string | null, proxy?: st
     { headers: headers(token, DEFAULT_UA) },
     proxy,
   );
-  const body = await json(res);
-  return { status: res.status, body };
+  const { body, text } = await readBody(res);
+  return { status: res.status, body, text };
 }
 
 export type JoinArgs = {
@@ -103,7 +114,9 @@ export type JoinArgs = {
 };
 
 export async function postJoin(a: JoinArgs) {
-  const extra: Record<string, string> = {};
+  const extra: Record<string, string> = {
+    Referer: `https://discord.com/invite/${a.code}`,
+  };
   const body: Record<string, unknown> = { session_id: a.sessionId };
 
   if (a.captchaKey) {
@@ -118,7 +131,15 @@ export async function postJoin(a: JoinArgs) {
     { method: "POST", headers: headers(a.token, a.ua, extra), body: JSON.stringify(body) },
     a.proxy,
   );
-  const payload = await json(res);
+  const { body: payload, text } = await readBody(res);
   const retryAfter = Number(res.headers.get("retry-after")) || Number(payload.retry_after) || 0;
-  return { status: res.status, body: payload, retryAfter };
+
+  if (!payload.message) {
+    payload.message = text.trim().startsWith("<")
+      ? "DiscordがHTMLを返却（ヘッダ/UAで弾かれている可能性）"
+      : `body: ${text.slice(0, 200).trim() || "(空)"}`;
+  }
+  if (payload.code) payload.message = `${payload.message} [code ${payload.code}]`;
+
+  return { status: res.status, body: payload, text, retryAfter };
 }
