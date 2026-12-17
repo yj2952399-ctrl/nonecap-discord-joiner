@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+input,
+textarea {
+  field-sizing: content;
+}
+
+textarea {
+  font-variant-ligatures: none;
+}
