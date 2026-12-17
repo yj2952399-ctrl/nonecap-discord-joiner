@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
 
           const keys: string[] = Array.isArray(res.body.captcha_key) ? res.body.captcha_key : [];
 
-          if (res.status === 400 && keys.includes("captcha-required")) {
+          if (res.status === 400 && (keys.includes("captcha-required") || typeof res.body.captcha_sitekey === "string")) {
             if (!apiKey) return finish("failed", "hCaptcha 要求 / APIキー未設定");
             emit({ type: "captcha", index: job.index, label: job.label, message: "hCaptcha を解決中…" });
             try {
