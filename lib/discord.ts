@@ -48,7 +48,9 @@ function headers(token: string | null, ua: string, extra: Record<string, string>
   return h;
 }
 
-async function json(res: Response) {
+type FetchRes = Awaited<ReturnType<typeof dFetch>>;
+
+async function json(res: FetchRes) {
   try {
     return (await res.json()) as Record<string, any>;
   } catch {
