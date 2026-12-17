@@ -1,15 +1,48 @@
 import { dFetch } from "./http";
 
 export const DEFAULT_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36";
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 
 const API = "https://discord.com/api/v9";
+const FALLBACK_BUILD = 420000;
 
 function chromeVersion(ua: string) {
-  return /Chrome\/([\d.]+)/.exec(ua)?.[1] ?? "138.0.0.0";
+  return /Chrome\/([\d.]+)/.exec(ua)?.[1] ?? "143.0.0.0";
 }
 
-function superProperties(ua: string) {
+let buildCache: { n: number; at: number } | null = null;
+let buildInflight: Promise<number> | null = null;
+
+async function fetchBuild(): Promise<number> {
+  try {
+    const res = await dFetch("https://discord.com/app", {
+      headers: { "User-Agent": DEFAULT_UA, Accept: "text/html" },
+    });
+    const html = await res.text();
+    const m = /BUILD_NUMBER\s*:\s*"?(\d{5,})"?/.exec(html);
+    if (m) {
+      const n = Number(m[1]);
+      buildCache = { n, at: Date.now() };
+      return n;
+    }
+  } catch {
+    /* ignore */
+  }
+  return buildCache?.n ?? FALLBACK_BUILD;
+}
+
+async function getBuildNumber(): Promise<number> {
+  if (buildCache && Date.now() - buildCache.at < 1_800_000) return buildCache.n;
+  if (!buildInflight) {
+    buildInflight = fetchBuild().finally(() => {
+      buildInflight = null;
+    });
+  }
+  return buildInflight;
+}
+
+async function superProperties(ua: string) {
+  const build = await getBuildNumber();
   return Buffer.from(
     JSON.stringify({
       os: "Windows",
@@ -24,13 +57,13 @@ function superProperties(ua: string) {
       referrer_current: "",
       referring_domain_current: "",
       release_channel: "stable",
-      client_build_number: 355000,
+      client_build_number: build,
       client_event_source: null,
     }),
   ).toString("base64");
 }
 
-function headers(token: string | null, ua: string, extra: Record<string, string> = {}) {
+async function headers(token: string | null, ua: string, extra: Record<string, string> = {}) {
   const h: Record<string, string> = {
     Accept: "*/*",
     "Accept-Language": "en-US,en;q=0.9",
@@ -41,7 +74,7 @@ function headers(token: string | null, ua: string, extra: Record<string, string>
     "X-Debug-Options": "bugReporterEnabled",
     "X-Discord-Locale": "en-US",
     "X-Discord-Timezone": "Asia/Tokyo",
-    "X-Super-Properties": superProperties(ua),
+    "X-Super-Properties": await superProperties(ua),
     ...extra,
   };
   if (token) h.Authorization = token;
@@ -63,7 +96,7 @@ async function readBody(res: FetchRes) {
       const parsed = JSON.parse(text);
       if (parsed && typeof parsed === "object") body = parsed as Record<string, any>;
     } catch {
-      /* 非JSON（HTML等） */
+      /* 非JSON */
     }
   }
   return { body, text };
@@ -87,7 +120,7 @@ export function parseInviteCode(input: string): string | null {
 }
 
 export async function fetchMe(token: string, ua: string, proxy?: string | null) {
-  const res = await dFetch(`${API}/users/@me`, { headers: headers(token, ua) }, proxy);
+  const res = await dFetch(`${API}/users/@me`, { headers: await headers(token, ua) }, proxy);
   const { body } = await readBody(res);
   return { ok: res.status === 200, status: res.status, user: body as { id?: string; username?: string } };
 }
@@ -95,7 +128,7 @@ export async function fetchMe(token: string, ua: string, proxy?: string | null) 
 export async function fetchInvite(code: string, token: string | null, proxy?: string | null) {
   const res = await dFetch(
     `${API}/invites/${code}?with_counts=true&with_expiration=true&inputValue=${encodeURIComponent(code)}`,
-    { headers: headers(token, DEFAULT_UA) },
+    { headers: await headers(token, DEFAULT_UA) },
     proxy,
   );
   const { body, text } = await readBody(res);
@@ -128,7 +161,7 @@ export async function postJoin(a: JoinArgs) {
 
   const res = await dFetch(
     `${API}/invites/${a.code}`,
-    { method: "POST", headers: headers(a.token, a.ua, extra), body: JSON.stringify(body) },
+    { method: "POST", headers: await headers(a.token, a.ua, extra), body: JSON.stringify(body) },
     a.proxy,
   );
   const { body: payload, text } = await readBody(res);
