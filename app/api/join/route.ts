@@ -176,7 +176,12 @@ export async function POST(req: NextRequest) {
             emit({ type: "log", message: `${job.label}: トークン拒否 → 再取得` });
             continue;
           }
-
+          if (res.body.code === 10008) {
+            if (captcha && wantFeedback) await reportFeedback(apiKey, captcha.solveId, "rejected", "10008");
+            captcha = null;
+            emit({ type: "log", message: `${job.label}: 10008 → キャプチャ再取得` });
+            continue;
+          }
           if (res.status === 401) return finish("failed", "トークンが無効");
           if (res.status === 403) return finish("failed", res.body.message ?? "参加禁止 (403)");
           return finish("failed", `${res.body.message ?? "参加失敗"} (HTTP ${res.status})`);
